@@ -1,7 +1,7 @@
 package dev.stephyu.conversation.adapter.outbound.persistence.postgres;
 
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE;
-import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_ESTABLISHMENT;
+import static dev.stephyu.conversation.jooq.generated.Tables.ESTABLISHMENT;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_OPENING_HOURS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -83,8 +83,8 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
             dsl.deleteFrom(RESTAURANT_OPENING_HOURS)
                     .where(RESTAURANT_OPENING_HOURS.ESTABLISHMENT_ID.eq(otherEstablishmentId))
                     .execute();
-            dsl.deleteFrom(RESTAURANT_ESTABLISHMENT)
-                    .where(RESTAURANT_ESTABLISHMENT.ID.eq(otherEstablishmentId))
+            dsl.deleteFrom(ESTABLISHMENT)
+                    .where(ESTABLISHMENT.ID.eq(otherEstablishmentId))
                     .execute();
         }
     }
@@ -98,12 +98,21 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
 
     private UUID insertOtherEstablishmentData() {
         UUID otherEstablishmentId = UUID.fromString("7a1e3d5c-9b2f-4e8a-bc10-3f42aee7c299");
-        dsl.insertInto(RESTAURANT_ESTABLISHMENT)
-                .set(RESTAURANT_ESTABLISHMENT.ID, otherEstablishmentId)
-                .set(RESTAURANT_ESTABLISHMENT.CODE, "other-establishment")
-                .set(RESTAURANT_ESTABLISHMENT.DEFAULT_LOCALE, "en")
-                .set(RESTAURANT_ESTABLISHMENT.NAME_TRANSLATIONS, JSON.json("{\"en\":\"Other Establishment\"}"))
-                .set(RESTAURANT_ESTABLISHMENT.DESCRIPTION_TRANSLATIONS, JSON.json("{\"en\":\"Other venue\"}"))
+        dsl.insertInto(ESTABLISHMENT)
+                .set(ESTABLISHMENT.ID, otherEstablishmentId)
+                .set(ESTABLISHMENT.CODE, "other-establishment")
+                .set(ESTABLISHMENT.DEFAULT_LOCALE, "en")
+                .set(ESTABLISHMENT.NAME, "Other Establishment")
+                .set(ESTABLISHMENT.DESCRIPTION_TRANSLATIONS, JSON.json("{\"en\":\"Other venue\"}"))
+                .set(ESTABLISHMENT.FACT_TRANSLATIONS, JSON.json("{\"en\":\"Other facts\"}"))
+                .set(ESTABLISHMENT.ADDRESS_LINE1, "1 Other Street")
+                .set(ESTABLISHMENT.ADDRESS_LINE2, (String) null)
+                .set(ESTABLISHMENT.POSTAL_CODE, "75000")
+                .set(ESTABLISHMENT.CITY, "Paris")
+                .set(ESTABLISHMENT.COUNTRY_CODE, "FR")
+                .set(ESTABLISHMENT.LATITUDE, (java.math.BigDecimal) null)
+                .set(ESTABLISHMENT.LONGITUDE, (java.math.BigDecimal) null)
+                .set(ESTABLISHMENT.ACTIVE, true)
                 .execute();
 
         dsl.insertInto(RESTAURANT_OPENING_HOURS)

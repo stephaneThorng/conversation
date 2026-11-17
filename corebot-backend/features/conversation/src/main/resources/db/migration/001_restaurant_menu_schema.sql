@@ -7,12 +7,20 @@ create extension if not exists pg_trgm;
 -- ESTABLISHMENT
 -- ============================================================
 
-create table restaurant_establishment (
+create table establishment (
     id                       uuid         primary key default gen_random_uuid(),
     code                     varchar(255) not null unique,
     default_locale           varchar(16)  not null default 'en',
-    name_translations        jsonb        not null,
+    name                     varchar(255) not null,
     description_translations jsonb        not null default '{}',
+    fact_translations        jsonb        not null default '{}',
+    address_line1            varchar(255) not null,
+    address_line2            varchar(255),
+    postal_code              varchar(20),
+    city                     varchar(100) not null,
+    country_code             char(2)      not null,
+    latitude                 numeric(9,6),
+    longitude                numeric(9,6),
     active                   boolean      not null default true,
     created_at               timestamptz  not null default now(),
     updated_at               timestamptz  not null default now()
@@ -52,7 +60,7 @@ create table restaurant_dietary_restriction (
 
 create table restaurant_menu (
     id                       uuid         primary key default gen_random_uuid(),
-    establishment_id         uuid         not null references restaurant_establishment(id) on delete cascade,
+    establishment_id         uuid         not null references establishment(id) on delete cascade,
     code                     varchar(255) not null,
     name_translations        jsonb        not null,
     description_translations jsonb        not null default '{}',
@@ -81,7 +89,7 @@ create table restaurant_menu_section (
 
 create table restaurant_menu_item (
     id                           uuid         primary key default gen_random_uuid(),
-    establishment_id             uuid         not null references restaurant_establishment(id) on delete cascade,
+    establishment_id             uuid         not null references establishment(id) on delete cascade,
     code                         varchar(255) not null,
     name_translations            jsonb        not null,
     description_translations     jsonb        not null default '{}',
@@ -112,7 +120,7 @@ create table restaurant_menu_section_item_map (
 -- ============================================================
 
 create table restaurant_reservation_config (
-    establishment_id             uuid        primary key references restaurant_establishment(id) on delete cascade,
+    establishment_id             uuid        primary key references establishment(id) on delete cascade,
     -- Duration in minutes a reservation occupies. Mandatory, defined by the establishment.
     -- Copied into each reservation row so historical records remain accurate if config changes.
     reservation_duration_minutes integer     not null check (reservation_duration_minutes > 0),
@@ -137,7 +145,7 @@ create table restaurant_reservation_config (
 
 create table restaurant_opening_hours (
     id               uuid      primary key default gen_random_uuid(),
-    establishment_id uuid      not null references restaurant_establishment(id) on delete cascade,
+    establishment_id uuid      not null references establishment(id) on delete cascade,
     day_of_week      smallint  not null check (day_of_week between 1 and 7),
     open_time        time      not null,
     close_time       time      not null,
@@ -153,7 +161,7 @@ create table restaurant_opening_hours (
 
 create table restaurant_closure (
     id               uuid         primary key default gen_random_uuid(),
-    establishment_id uuid         not null references restaurant_establishment(id) on delete cascade,
+    establishment_id uuid         not null references establishment(id) on delete cascade,
     closure_date     date         not null,
     reason           varchar(500),
     active           boolean      not null default true,
@@ -168,7 +176,7 @@ create table restaurant_closure (
 
 create table restaurant_table (
     id               uuid         primary key default gen_random_uuid(),
-    establishment_id uuid         not null references restaurant_establishment(id) on delete cascade,
+    establishment_id uuid         not null references establishment(id) on delete cascade,
     table_number     varchar(50)  not null,
     seat_count       integer      not null check (seat_count >= 1),
     active           boolean      not null default true,
@@ -185,7 +193,7 @@ create table restaurant_table (
 
 create table restaurant_reservation (
     id               uuid         primary key default gen_random_uuid(),
-    establishment_id uuid         not null references restaurant_establishment(id) on delete cascade,
+    establishment_id uuid         not null references establishment(id) on delete cascade,
     reference_number varchar(20)  not null unique,
     channel_user_id  varchar(255) not null,
     reservation_name varchar(255) not null,
@@ -229,6 +237,15 @@ create index idx_restaurant_menu_section_item_map_section_sort
     on restaurant_menu_section_item_map (menu_section_id, sort_order);
 
 /* [jooq ignore start] */
+create index idx_establishment_name_trgm
+    on establishment using gin (name gin_trgm_ops);
+
+create index idx_establishment_description_trgm
+    on establishment using gin ((description_translations::text) gin_trgm_ops);
+
+create index idx_establishment_fact_trgm
+    on establishment using gin ((fact_translations::text) gin_trgm_ops);
+
 create index idx_restaurant_menu_item_category_codes_gin
     on restaurant_menu_item using gin (category_codes);
 

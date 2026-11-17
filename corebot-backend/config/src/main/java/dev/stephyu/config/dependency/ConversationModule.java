@@ -7,10 +7,12 @@ import dev.stephyu.config.app.LlmModelConfig;
 import dev.stephyu.conversation.adapter.inbound.web.SendMessageController;
 import dev.stephyu.conversation.adapter.outbound.llm.ConversationAgentAdapter;
 import dev.stephyu.conversation.adapter.outbound.llm.ConversationAgentLlm;
+import dev.stephyu.conversation.adapter.outbound.llm.EstablishmentTools;
 import dev.stephyu.conversation.adapter.outbound.llm.MenuTools;
 import dev.stephyu.conversation.adapter.outbound.llm.OpeningHoursTools;
 import dev.stephyu.conversation.adapter.outbound.llm.ReservationTools;
 import dev.stephyu.conversation.adapter.outbound.llm.TokenUsageLoggingListener;
+import dev.stephyu.conversation.adapter.outbound.persistence.postgres.PostgresEstablishmentRepository;
 import dev.stephyu.conversation.adapter.outbound.persistence.InMemoryConversationStateRepository;
 import dev.stephyu.conversation.adapter.outbound.persistence.postgres.PostgresRestaurantAvailabilityRepository;
 import dev.stephyu.conversation.adapter.outbound.persistence.postgres.PostgresReservationRepository;
@@ -48,6 +50,8 @@ public final class ConversationModule {
         ReservationRepositoryPort reservationRepository = new PostgresReservationRepository(dslContext);
         RestaurantAvailabilityRepositoryPort availabilityRepository =
                 new PostgresRestaurantAvailabilityRepository(dslContext);
+        EstablishmentTools establishmentTools =
+                new EstablishmentTools(new PostgresEstablishmentRepository(dslContext));
         ReservationTools reservationTools = new ReservationTools(reservationRepository);
         OpeningHoursTools openingHoursTools = new OpeningHoursTools(availabilityRepository);
         MenuTools menuTools = new MenuTools(searchMenuRepositoryPort);
@@ -56,7 +60,7 @@ public final class ConversationModule {
         ConversationAgentLlm agentLlm = AiServices.builder(ConversationAgentLlm.class)
                 .chatModel(chatModel)
                 .chatMemoryProvider(memoryId -> MessageWindowChatMemory.withMaxMessages(20))
-                .tools(reservationTools, openingHoursTools, menuTools)
+                .tools(reservationTools, openingHoursTools, establishmentTools, menuTools)
                 .build();
 
         ConversationAgentPort conversationAgentPort = new ConversationAgentAdapter(agentLlm);

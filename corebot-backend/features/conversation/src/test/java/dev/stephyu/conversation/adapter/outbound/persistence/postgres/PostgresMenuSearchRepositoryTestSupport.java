@@ -1,6 +1,6 @@
 package dev.stephyu.conversation.adapter.outbound.persistence.postgres;
 
-import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_ESTABLISHMENT;
+import static dev.stephyu.conversation.jooq.generated.Tables.ESTABLISHMENT;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_MENU;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_MENU_ITEM;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_MENU_SECTION;
@@ -78,7 +78,7 @@ abstract class PostgresMenuSearchRepositoryTestSupport {
                         RESTAURANT_MENU_SECTION,
                         RESTAURANT_MENU_ITEM,
                         RESTAURANT_MENU,
-                        RESTAURANT_ESTABLISHMENT)
+                        ESTABLISHMENT)
                 .cascade()
                 .execute();
         seedData();
@@ -86,19 +86,37 @@ abstract class PostgresMenuSearchRepositoryTestSupport {
     }
 
     protected final void seedData() {
-        dsl.insertInto(RESTAURANT_ESTABLISHMENT)
-                .set(RESTAURANT_ESTABLISHMENT.ID, ESTABLISHMENT_ID)
-                .set(RESTAURANT_ESTABLISHMENT.CODE, "koru_kulture_bali")
-                .set(RESTAURANT_ESTABLISHMENT.DEFAULT_LOCALE, "en")
-                .set(RESTAURANT_ESTABLISHMENT.NAME_TRANSLATIONS, json("{\"en\":\"Koru Kulture\",\"fr\":\"Koru Kulture\"}"))
-                .set(RESTAURANT_ESTABLISHMENT.DESCRIPTION_TRANSLATIONS, json("{\"en\":\"Modern Asian fusion restaurant\"}"))
+        dsl.insertInto(ESTABLISHMENT)
+                .set(ESTABLISHMENT.ID, ESTABLISHMENT_ID)
+                .set(ESTABLISHMENT.CODE, "koru_kulture_bali")
+                .set(ESTABLISHMENT.DEFAULT_LOCALE, "en")
+                .set(ESTABLISHMENT.NAME, "Koru Kulture")
+                .set(ESTABLISHMENT.DESCRIPTION_TRANSLATIONS, json("{\"en\":\"Modern Asian fusion restaurant\"}"))
+                .set(ESTABLISHMENT.FACT_TRANSLATIONS, json("{\"en\":\"Private dining room. Parking nearby.\"}"))
+                .set(ESTABLISHMENT.ADDRESS_LINE1, "1 Sunset Road")
+                .set(ESTABLISHMENT.ADDRESS_LINE2, (String) null)
+                .set(ESTABLISHMENT.POSTAL_CODE, "80361")
+                .set(ESTABLISHMENT.CITY, "Bali")
+                .set(ESTABLISHMENT.COUNTRY_CODE, "ID")
+                .set(ESTABLISHMENT.LATITUDE, new java.math.BigDecimal("-8.670460"))
+                .set(ESTABLISHMENT.LONGITUDE, new java.math.BigDecimal("115.212620"))
+                .set(ESTABLISHMENT.ACTIVE, true)
                 .execute();
-        dsl.insertInto(RESTAURANT_ESTABLISHMENT)
-                .set(RESTAURANT_ESTABLISHMENT.ID, OTHER_ESTABLISHMENT_ID)
-                .set(RESTAURANT_ESTABLISHMENT.CODE, "other_place")
-                .set(RESTAURANT_ESTABLISHMENT.DEFAULT_LOCALE, "en")
-                .set(RESTAURANT_ESTABLISHMENT.NAME_TRANSLATIONS, json("{\"en\":\"Other Place\"}"))
-                .set(RESTAURANT_ESTABLISHMENT.DESCRIPTION_TRANSLATIONS, json("{\"en\":\"Another venue\"}"))
+        dsl.insertInto(ESTABLISHMENT)
+                .set(ESTABLISHMENT.ID, OTHER_ESTABLISHMENT_ID)
+                .set(ESTABLISHMENT.CODE, "other_place")
+                .set(ESTABLISHMENT.DEFAULT_LOCALE, "en")
+                .set(ESTABLISHMENT.NAME, "Other Place")
+                .set(ESTABLISHMENT.DESCRIPTION_TRANSLATIONS, json("{\"en\":\"Another venue\"}"))
+                .set(ESTABLISHMENT.FACT_TRANSLATIONS, json("{\"en\":\"Outdoor seating only.\"}"))
+                .set(ESTABLISHMENT.ADDRESS_LINE1, "9 Ocean View")
+                .set(ESTABLISHMENT.ADDRESS_LINE2, (String) null)
+                .set(ESTABLISHMENT.POSTAL_CODE, "80361")
+                .set(ESTABLISHMENT.CITY, "Bali")
+                .set(ESTABLISHMENT.COUNTRY_CODE, "ID")
+                .set(ESTABLISHMENT.LATITUDE, new java.math.BigDecimal("-8.671000"))
+                .set(ESTABLISHMENT.LONGITUDE, new java.math.BigDecimal("115.210000"))
+                .set(ESTABLISHMENT.ACTIVE, true)
                 .execute();
 
         dsl.insertInto(RESTAURANT_MENU)

@@ -73,13 +73,24 @@ insert into restaurant_dietary_restriction (code, name_translations, active) val
 -- ------------------------------------------------------------
 -- ESTABLISHMENT
 -- ------------------------------------------------------------
-insert into restaurant_establishment (id, code, default_locale, name_translations, description_translations, active) values
+insert into establishment (
+    id, code, default_locale, name, description_translations, fact_translations,
+    address_line1, address_line2, postal_code, city, country_code, latitude, longitude, active
+) values
     (
         '7a1e3d5c-9b2f-4e8a-bc10-3f42aee7c201',
         'chez_alfredo',
         'fr',
-        '{"en":"Chez Alfredo","fr":"Chez Alfredo"}',
+        'Chez Alfredo',
         '{"en":"A refined Franco-Italian bistro nestled in the heart of the old town. Chef Alfredo blends Provencal warmth with Italian soul - honest ingredients, generous portions, and a wine list that tells a story.","fr":"Un bistrot franco-italien raffine loge au coeur de la vieille ville. Le chef Alfredo marie la chaleur provencale et l''ame italienne - produits honnetes, portions genereuses et une carte des vins qui raconte une histoire."}',
+        '{"en":"Baby seats available on request. Air conditioning in the main dining room. Private room for up to 12 guests. Restrooms on site. Public parking nearby.","fr":"Chaises bebe disponibles sur demande. Climatisation dans la salle principale. Salle privee jusqu''a 12 convives. Toilettes sur place. Parking public a proximite."}',
+        '12 rue des Arts',
+        null,
+        '75002',
+        'Paris',
+        'FR',
+        48.866800,
+        2.340600,
         true
     );
 -- ------------------------------------------------------------

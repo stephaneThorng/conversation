@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 final class ConversationAgentLlmPromptTest {
 
     @Test
-    void shouldReferenceOpeningHoursAndCapacityToolsInSystemPrompt() throws Exception {
+    void shouldReferenceOpeningHoursCapacityAndEstablishmentToolsInSystemPrompt() throws Exception {
         Method chatMethod = ConversationAgentLlm.class.getMethod(
                 "chat",
                 String.class,
@@ -26,6 +26,7 @@ final class ConversationAgentLlmPromptTest {
         assertTrue(prompt.contains("OpeningHoursTools"));
         assertTrue(prompt.contains("getOpeningHours"));
         assertTrue(prompt.contains("checkReservationCapacity"));
+        assertTrue(prompt.contains("getEstablishmentInfo"));
         assertTrue(prompt.contains("opening hours"));
         assertTrue(prompt.contains("closures"));
     }

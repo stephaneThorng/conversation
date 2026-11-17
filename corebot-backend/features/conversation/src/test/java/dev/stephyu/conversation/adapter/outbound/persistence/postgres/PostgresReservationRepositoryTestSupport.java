@@ -27,7 +27,7 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 @NullMarked
-abstract class PostgresReservationRepositoryTestSupport {
+public abstract class PostgresReservationRepositoryTestSupport {
 
     protected static final UUID ESTABLISHMENT_ID = UUID.fromString("7a1e3d5c-9b2f-4e8a-bc10-3f42aee7c201");
     protected static final UUID TABLE_01 = UUID.fromString("b2000000-0000-0000-0000-000000000001");

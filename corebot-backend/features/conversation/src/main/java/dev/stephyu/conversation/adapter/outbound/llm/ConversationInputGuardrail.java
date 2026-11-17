@@ -49,7 +49,7 @@ public final class ConversationInputGuardrail implements InputGuardrail {
         for (Pattern pattern : INJECTION_PATTERNS) {
             if (pattern.matcher(lower).find()) {
                 LOGGER.warn("Guardrail blocked suspected prompt injection: pattern={}", pattern.pattern());
-                return failure("I can only assist with reservations and menu questions for this restaurant.");
+                return failure("I can only assist with reservations, menu questions, and establishment information for this restaurant.");
             }
         }
 
