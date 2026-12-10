@@ -6,6 +6,9 @@ import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_RESERVAT
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.stephyu.conversation.application.port.outbound.EstablishmentRepositoryPort;
+import dev.stephyu.conversation.domain.EstablishmentId;
+import dev.stephyu.conversation.domain.establishment.EstablishmentInfo;
+import dev.stephyu.conversation.domain.establishment.Location;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
@@ -29,9 +32,8 @@ public final class PostgresEstablishmentRepository implements EstablishmentRepos
     }
 
     @Override
-    public Optional<PrincipalInfoSnapshot> findPrincipalInfo(String establishmentId, String language) {
-        UUID parsedEstablishmentId = UUID.fromString(requireText(establishmentId, "establishmentId"));
-        String normalizedLanguage = normalize(language);
+    public Optional<EstablishmentInfo> findInfo(EstablishmentId establishmentId, String language) {
+        UUID id = PostgresIds.toUuid(establishmentId);
         return dsl.select(
                         ESTABLISHMENT.ID,
                         ESTABLISHMENT.CODE,
@@ -47,15 +49,15 @@ public final class PostgresEstablishmentRepository implements EstablishmentRepos
                         ESTABLISHMENT.LATITUDE,
                         ESTABLISHMENT.LONGITUDE)
                 .from(ESTABLISHMENT)
-                .where(ESTABLISHMENT.ID.eq(parsedEstablishmentId))
-                .fetchOptional(record -> new PrincipalInfoSnapshot(
+                .where(ESTABLISHMENT.ID.eq(id))
+                .fetchOptional(record -> new EstablishmentInfo(
                         record.get(ESTABLISHMENT.ID).toString(),
                         record.get(ESTABLISHMENT.CODE),
                         record.get(ESTABLISHMENT.NAME),
                         record.get(ESTABLISHMENT.DEFAULT_LOCALE),
-                        localized(record.get(ESTABLISHMENT.DESCRIPTION_TRANSLATIONS), normalizedLanguage),
-                        localized(record.get(ESTABLISHMENT.FACT_TRANSLATIONS), normalizedLanguage),
-                        new LocationSnapshot(
+                        localized(record.get(ESTABLISHMENT.DESCRIPTION_TRANSLATIONS), language),
+                        localized(record.get(ESTABLISHMENT.FACT_TRANSLATIONS), language),
+                        new Location(
                                 record.get(ESTABLISHMENT.ADDRESS_LINE1),
                                 record.get(ESTABLISHMENT.ADDRESS_LINE2),
                                 record.get(ESTABLISHMENT.POSTAL_CODE),
@@ -63,7 +65,7 @@ public final class PostgresEstablishmentRepository implements EstablishmentRepos
                                 record.get(ESTABLISHMENT.COUNTRY_CODE),
                                 record.get(ESTABLISHMENT.LATITUDE),
                                 record.get(ESTABLISHMENT.LONGITUDE)),
-                        isReservable(parsedEstablishmentId)));
+                        isReservable(id)));
     }
 
     private boolean isReservable(UUID establishmentId) {
@@ -94,17 +96,5 @@ public final class PostgresEstablishmentRepository implements EstablishmentRepos
         } catch (IOException exception) {
             throw new IllegalStateException("Failed to decode JSON translations", exception);
         }
-    }
-
-    private static String normalize(String language) {
-        return (language == null || language.isBlank()) ? "en" : language.toLowerCase(java.util.Locale.ROOT);
-    }
-
-    private static String requireText(String value, String fieldName) {
-        String trimmed = Objects.requireNonNull(value, fieldName + " must not be null").trim();
-        if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException(fieldName + " must not be blank");
-        }
-        return trimmed;
     }
 }

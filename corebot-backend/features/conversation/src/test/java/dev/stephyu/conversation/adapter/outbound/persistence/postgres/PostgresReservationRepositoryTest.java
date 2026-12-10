@@ -1,14 +1,24 @@
 package dev.stephyu.conversation.adapter.outbound.persistence.postgres;
 
+import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_RESERVATION;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_RESERVATION_TABLE_MAP;
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_TABLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.stephyu.conversation.application.port.outbound.ReservationRepositoryPort;
+import dev.stephyu.conversation.application.usecase.ReservationUseCase.CheckCapacityQuery;
+import dev.stephyu.conversation.application.usecase.ReservationUseCase.CreateReservationResult;
+import dev.stephyu.conversation.application.usecase.ReservationUseCase.ReservationLookup;
+import dev.stephyu.conversation.domain.reservation.CapacityDecision;
+import dev.stephyu.conversation.domain.reservation.CapacitySnapshot;
+import dev.stephyu.conversation.domain.reservation.NewReservation;
+import dev.stephyu.conversation.domain.reservation.RejectionReason;
+import dev.stephyu.conversation.domain.reservation.ReservationReference;
+import dev.stephyu.conversation.domain.reservation.ReservationSummary;
+import dev.stephyu.conversation.domain.reservation.Table;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -16,104 +26,70 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
+/** Reservation persistence exercised through {@code ReservationService}, against a real PostgreSQL. */
 final class PostgresReservationRepositoryTest extends PostgresReservationRepositoryTestSupport {
 
     @Test
     void shouldCreateFindAndCancelReservation() {
         ReservationSlot slot = nextReservableSlot();
 
-        ReservationRepositoryPort.ReservationResult created =
-                repository.createReservation(request(slot.date(), slot.time(), 2));
+        ReservationReference reference = created(reservations.createReservation(command(slot.date(), slot.time(), 2)));
 
-        assertTrue(created.success());
-        assertNotNull(created.referenceNumber());
-
-        Optional<ReservationRepositoryPort.ReservationSummary> found =
-                repository.findReservation(ESTABLISHMENT_ID.toString(), created.referenceNumber(), "channel-user-1");
+        Optional<ReservationSummary> found = reservations.findReservation(lookup(reference, "channel-user-1"));
         assertTrue(found.isPresent());
         assertEquals(slot.date(), found.get().date());
         assertEquals(slot.time(), found.get().time());
+        assertTrue(reservations.findReservation(lookup(reference, "other-user")).isEmpty());
 
-        Optional<ReservationRepositoryPort.ReservationSummary> otherUser =
-                repository.findReservation(ESTABLISHMENT_ID.toString(), created.referenceNumber(), "other-user");
-        assertTrue(otherUser.isEmpty());
-
-        ReservationRepositoryPort.ReservationResult cancelled =
-                repository.cancelReservation(ESTABLISHMENT_ID.toString(), created.referenceNumber(), "channel-user-1");
-        assertTrue(cancelled.success());
+        assertTrue(reservations.cancelReservation(lookup(reference, "channel-user-1")));
 
         String status = dsl.fetchValue(
                 dsl.select(RESTAURANT_RESERVATION.STATUS)
                         .from(RESTAURANT_RESERVATION)
-                        .where(RESTAURANT_RESERVATION.REFERENCE_NUMBER.eq(created.referenceNumber())));
+                        .where(RESTAURANT_RESERVATION.REFERENCE_NUMBER.eq(reference.value())));
         assertEquals("CANCELLED", status);
-        assertTrue(repository.findReservation(ESTABLISHMENT_ID.toString(), created.referenceNumber(), "channel-user-1").isEmpty());
+        assertTrue(reservations.findReservation(lookup(reference, "channel-user-1")).isEmpty());
+        assertFalse(reservations.cancelReservation(lookup(reference, "channel-user-1")));
     }
 
     @Test
     void shouldAllocateMergedTablesWhenRequired() {
         ReservationSlot slot = nextReservableSlot();
 
-        ReservationRepositoryPort.ReservationResult created =
-                repository.createReservation(request(slot.date(), slot.time(), 9));
+        ReservationReference reference = created(reservations.createReservation(command(slot.date(), slot.time(), 9)));
 
-        assertTrue(created.success());
-
-        List<String> tables = dsl.select(RESTAURANT_TABLE.TABLE_NUMBER)
-                .from(RESTAURANT_RESERVATION_TABLE_MAP)
-                .join(RESTAURANT_TABLE)
-                .on(RESTAURANT_TABLE.ID.eq(RESTAURANT_RESERVATION_TABLE_MAP.TABLE_ID))
-                .join(RESTAURANT_RESERVATION)
-                .on(RESTAURANT_RESERVATION.ID.eq(RESTAURANT_RESERVATION_TABLE_MAP.RESERVATION_ID))
-                .where(RESTAURANT_RESERVATION.REFERENCE_NUMBER.eq(created.referenceNumber()))
-                .orderBy(RESTAURANT_TABLE.TABLE_NUMBER.asc())
-                .fetch(record -> record.get(RESTAURANT_TABLE.TABLE_NUMBER));
-
-        assertEquals(List.of("T01", "T09"), tables);
+        assertEquals(List.of("T01", "T09"), allocatedTables(reference));
     }
 
     @Test
     void shouldReportDirectTableCapacity() {
         ReservationSlot slot = nextReservableSlot();
 
-        ReservationRepositoryPort.ReservationCapacityResult result = repository.checkReservationCapacity(
-                new ReservationRepositoryPort.ReservationCapacityRequest(
-                        ESTABLISHMENT_ID.toString(),
-                        slot.date(),
-                        slot.time(),
-                        2));
+        CapacityDecision.Accepted accepted = assertInstanceOf(CapacityDecision.Accepted.class,
+                reservations.checkCapacity(new CheckCapacityQuery(ESTABLISHMENT_ID, slot.date(), slot.time(), 2)));
 
-        assertTrue(result.canReserve());
-        assertEquals("ok", result.reason());
-        assertEquals(2, result.requestedPeopleCount());
-        assertEquals(120, result.reservationDurationMinutes());
-        assertEquals(2, result.availableSeats());
-        assertEquals(1, result.requiredTables());
-        assertTrue(result.canMergeTables());
-        assertEquals(List.of("T01"), result.selectedTableNumbers());
+        assertEquals(120, accepted.reservationDurationMinutes());
+        assertEquals(2, accepted.availableSeats());
+        assertTrue(accepted.canMergeTables());
+        assertEquals(List.of("T01"), tableNumbers(accepted.tables()));
     }
 
     @Test
     void shouldReportMergedTableCapacity() {
         ReservationSlot slot = nextReservableSlot();
 
-        ReservationRepositoryPort.ReservationCapacityResult result = repository.checkReservationCapacity(
-                new ReservationRepositoryPort.ReservationCapacityRequest(
-                        ESTABLISHMENT_ID.toString(),
-                        slot.date(),
-                        slot.time(),
-                        9));
+        CapacityDecision.Accepted accepted = assertInstanceOf(CapacityDecision.Accepted.class,
+                reservations.checkCapacity(new CheckCapacityQuery(ESTABLISHMENT_ID, slot.date(), slot.time(), 9)));
 
-        assertTrue(result.canReserve());
-        assertEquals("ok", result.reason());
-        assertEquals(9, result.requestedPeopleCount());
-        assertEquals(120, result.reservationDurationMinutes());
-        assertEquals(10, result.availableSeats());
-        assertEquals(2, result.requiredTables());
-        assertTrue(result.canMergeTables());
-        assertEquals(List.of("T01", "T09"), result.selectedTableNumbers());
+        assertEquals(10, accepted.availableSeats());
+        assertEquals(List.of("T01", "T09"), tableNumbers(accepted.tables()));
     }
 
     @Test
@@ -121,29 +97,19 @@ final class PostgresReservationRepositoryTest extends PostgresReservationReposit
         ReservationSlot slot = nextReservableSlot();
         occupyAllTables(slot.date(), slot.time());
 
-        ReservationRepositoryPort.ReservationCapacityResult result = repository.checkReservationCapacity(
-                new ReservationRepositoryPort.ReservationCapacityRequest(
-                        ESTABLISHMENT_ID.toString(),
-                        slot.date(),
-                        slot.time(),
-                        2));
+        CapacityDecision.Rejected rejected = assertInstanceOf(CapacityDecision.Rejected.class,
+                reservations.checkCapacity(new CheckCapacityQuery(ESTABLISHMENT_ID, slot.date(), slot.time(), 2)));
 
-        assertFalse(result.canReserve());
-        assertEquals("no_capacity", result.reason());
-        assertEquals(2, result.requestedPeopleCount());
-        assertEquals(0, result.requiredTables());
-        assertEquals(0, result.availableSeats());
+        assertEquals(RejectionReason.NO_CAPACITY, rejected.reason());
+        assertEquals(0, rejected.availableSeats());
     }
 
     @Test
     void shouldRejectReservationsOnClosedDay() {
         LocalDate monday = nextDateFor(DayOfWeek.MONDAY);
 
-        ReservationRepositoryPort.ReservationResult result =
-                repository.createReservation(request(monday, LocalTime.of(19, 0), 2));
-
-        assertFalse(result.success());
-        assertEquals("restaurant_closed", result.message());
+        assertEquals(RejectionReason.CLOSED_DAY,
+                rejection(reservations.createReservation(command(monday, LocalTime.of(19, 0), 2))));
     }
 
     @Test
@@ -151,33 +117,103 @@ final class PostgresReservationRepositoryTest extends PostgresReservationReposit
         LocalDate wednesday = nextDateFor(DayOfWeek.WEDNESDAY);
         createTemporaryClosure(wednesday);
 
-        ReservationRepositoryPort.ReservationResult result =
-                repository.createReservation(request(wednesday, LocalTime.of(19, 0), 2));
-
-        assertFalse(result.success());
-        assertEquals("restaurant_closed", result.message());
+        assertEquals(RejectionReason.CLOSED_EXCEPTION,
+                rejection(reservations.createReservation(command(wednesday, LocalTime.of(19, 0), 2))));
     }
 
     @Test
     void shouldRejectReservationsBeyondAdvanceWindow() {
         LocalDate date = LocalDate.now(ZoneId.systemDefault()).plusDays(61);
 
-        ReservationRepositoryPort.ReservationResult result =
-                repository.createReservation(request(date, LocalTime.of(19, 0), 2));
-
-        assertFalse(result.success());
-        assertEquals("too_far_in_advance", result.message());
+        assertEquals(RejectionReason.TOO_FAR_IN_ADVANCE,
+                rejection(reservations.createReservation(command(date, LocalTime.of(19, 0), 2))));
     }
 
     @Test
     void shouldRejectReservationsWhenCapacityIsInsufficient() {
         ReservationSlot slot = nextReservableSlot();
 
-        ReservationRepositoryPort.ReservationResult result =
-                repository.createReservation(request(slot.date(), slot.time(), 30));
+        assertEquals(RejectionReason.NO_CAPACITY,
+                rejection(reservations.createReservation(command(slot.date(), slot.time(), 30))));
+    }
 
-        assertFalse(result.success());
-        assertEquals("no_table_available", result.message());
+    /**
+     * Without the lock, the second booking reads the reservations before the first one commits, sees every
+     * table free and is accepted: a double booking. With it, the second booking waits, then sees the first.
+     */
+    @Test
+    void shouldMakeAConcurrentBookingWaitForTheLockAndThenSeeTheFirstBooking() throws Exception {
+        ReservationSlot slot = nextReservableSlot();
+        CountDownLatch lockHeld = new CountDownLatch(1);
+        CountDownLatch releaseLock = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> firstBooking = executor.submit(() -> transactions.inTransaction(() -> {
+                CapacitySnapshot snapshot = repository.loadCapacitySnapshot(ESTABLISHMENT_ID, slot.date(), true);
+                lockHeld.countDown();
+                await(releaseLock);
+                repository.insert(new NewReservation(
+                        ESTABLISHMENT_ID,
+                        ReservationReference.of("LOCKTEST"),
+                        "first-user",
+                        "First",
+                        slot.date(),
+                        slot.time(),
+                        120,
+                        2,
+                        snapshot.tables()));
+                return null;
+            }));
+            assertTrue(lockHeld.await(10, TimeUnit.SECONDS));
+
+            Future<CreateReservationResult> secondBooking =
+                    executor.submit(() -> reservations.createReservation(command(slot.date(), slot.time(), 2)));
+            Thread.sleep(500);
+            assertFalse(secondBooking.isDone(), "the second booking must wait for the first one's lock");
+
+            releaseLock.countDown();
+            firstBooking.get(10, TimeUnit.SECONDS);
+            assertEquals(RejectionReason.NO_CAPACITY, rejection(secondBooking.get(10, TimeUnit.SECONDS)));
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("timed out waiting for the test to release the lock");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static ReservationReference created(CreateReservationResult result) {
+        return assertInstanceOf(CreateReservationResult.Created.class, result).reference();
+    }
+
+    private static RejectionReason rejection(CreateReservationResult result) {
+        return assertInstanceOf(CreateReservationResult.Rejected.class, result).reason();
+    }
+
+    private static ReservationLookup lookup(ReservationReference reference, String channelUserId) {
+        return new ReservationLookup(ESTABLISHMENT_ID, reference, channelUserId);
+    }
+
+    private static List<String> tableNumbers(List<Table> tables) {
+        return tables.stream().map(Table::tableNumber).toList();
+    }
+
+    private List<String> allocatedTables(ReservationReference reference) {
+        return dsl.select(RESTAURANT_TABLE.TABLE_NUMBER)
+                .from(RESTAURANT_RESERVATION_TABLE_MAP)
+                .join(RESTAURANT_TABLE)
+                .on(RESTAURANT_TABLE.ID.eq(RESTAURANT_RESERVATION_TABLE_MAP.TABLE_ID))
+                .join(RESTAURANT_RESERVATION)
+                .on(RESTAURANT_RESERVATION.ID.eq(RESTAURANT_RESERVATION_TABLE_MAP.RESERVATION_ID))
+                .where(RESTAURANT_RESERVATION.REFERENCE_NUMBER.eq(reference.value()))
+                .orderBy(RESTAURANT_TABLE.TABLE_NUMBER.asc())
+                .fetch(record -> record.get(RESTAURANT_TABLE.TABLE_NUMBER));
     }
 
     private ReservationSlot nextReservableSlot() {
@@ -202,17 +238,17 @@ final class PostgresReservationRepositoryTest extends PostgresReservationReposit
 
     private boolean isTemporarilyClosed(LocalDate date) {
         return dsl.fetchExists(
-                dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE,
-                dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_ID)
-                        .and(dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE.CLOSURE_DATE.eq(date))
-                        .and(dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE.ACTIVE.isTrue()));
+                RESTAURANT_CLOSURE,
+                RESTAURANT_CLOSURE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_UUID)
+                        .and(RESTAURANT_CLOSURE.CLOSURE_DATE.eq(date))
+                        .and(RESTAURANT_CLOSURE.ACTIVE.isTrue()));
     }
 
     private void occupyAllTables(LocalDate date, LocalTime time) {
         int index = 0;
         List<UUID> tableIds = dsl.select(RESTAURANT_TABLE.ID)
                 .from(RESTAURANT_TABLE)
-                .where(RESTAURANT_TABLE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_ID))
+                .where(RESTAURANT_TABLE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_UUID))
                 .and(RESTAURANT_TABLE.ACTIVE.isTrue())
                 .orderBy(RESTAURANT_TABLE.TABLE_NUMBER.asc())
                 .fetch(record -> record.get(RESTAURANT_TABLE.ID));
@@ -222,7 +258,7 @@ final class PostgresReservationRepositoryTest extends PostgresReservationReposit
             UUID reservationId = UUID.fromString(String.format("d2000000-0000-0000-0000-%012d", index));
             dsl.insertInto(RESTAURANT_RESERVATION)
                     .set(RESTAURANT_RESERVATION.ID, reservationId)
-                    .set(RESTAURANT_RESERVATION.ESTABLISHMENT_ID, ESTABLISHMENT_ID)
+                    .set(RESTAURANT_RESERVATION.ESTABLISHMENT_ID, ESTABLISHMENT_UUID)
                     .set(RESTAURANT_RESERVATION.REFERENCE_NUMBER, String.format("OCC%05d", index))
                     .set(RESTAURANT_RESERVATION.CHANNEL_USER_ID, "occupier-" + index)
                     .set(RESTAURANT_RESERVATION.RESERVATION_NAME, "Occupied " + index)

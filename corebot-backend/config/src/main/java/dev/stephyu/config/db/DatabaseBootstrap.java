@@ -6,6 +6,9 @@ import org.flywaydb.core.Flyway;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.jooq.impl.DataSourceConnectionProvider;
+import org.jooq.impl.DefaultConfiguration;
+import org.jooq.impl.ThreadLocalTransactionProvider;
 import org.jspecify.annotations.NullMarked;
 import org.postgresql.ds.PGSimpleDataSource;
 
@@ -30,7 +33,13 @@ public final class DatabaseBootstrap {
                 .migrate();
     }
 
+    /**
+     * The thread-local transaction provider lets the application open a transaction
+     * ({@code JooqTransactionAdapter}) that the repositories, which share this context, then join.
+     */
     public DSLContext createDslContext(DataSource dataSource) {
-        return DSL.using(dataSource, SQLDialect.POSTGRES);
+        return DSL.using(new DefaultConfiguration()
+                .set(SQLDialect.POSTGRES)
+                .set(new ThreadLocalTransactionProvider(new DataSourceConnectionProvider(dataSource))));
     }
 }

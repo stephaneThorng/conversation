@@ -1,73 +1,34 @@
 package dev.stephyu.conversation.application.port.outbound;
 
+import dev.stephyu.conversation.domain.EstablishmentId;
+import dev.stephyu.conversation.domain.reservation.CapacitySnapshot;
+import dev.stephyu.conversation.domain.reservation.NewReservation;
+import dev.stephyu.conversation.domain.reservation.ReservationReference;
+import dev.stephyu.conversation.domain.reservation.ReservationSummary;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
+/** Reservation storage. Holds no business rule: decisions belong to {@code ReservationPolicy}. */
 @NullMarked
 public interface ReservationRepositoryPort {
 
-    ReservationResult createReservation(CreateReservationRequest request);
+    /**
+     * Loads what is needed to decide on a reservation for this date.
+     *
+     * @param lockForBooking when true, serializes concurrent bookings of the establishment until the
+     *                       current transaction ends, so the returned reservations cannot go stale before
+     *                       {@link #insert}. Must then be called inside {@link TransactionPort#inTransaction}.
+     */
+    CapacitySnapshot loadCapacitySnapshot(EstablishmentId establishmentId, LocalDate date, boolean lockForBooking);
 
-    ReservationCapacityResult checkReservationCapacity(ReservationCapacityRequest request);
+    boolean referenceExists(ReservationReference reference);
 
-    Optional<ReservationSummary> findReservation(String establishmentId, String referenceNumber, String channelUserId);
+    void insert(NewReservation reservation);
 
-    ReservationResult cancelReservation(String establishmentId, String referenceNumber, String channelUserId);
+    Optional<ReservationSummary> find(
+            EstablishmentId establishmentId, ReservationReference reference, String channelUserId);
 
-    @NullMarked
-    record CreateReservationRequest(
-            String establishmentId,
-            String channelUserId,
-            String reservationName,
-            LocalDate date,
-            LocalTime time,
-            int peopleCount
-    ) {
-    }
-
-    @NullMarked
-    record ReservationResult(boolean success, String message, String referenceNumber) {
-        public static ReservationResult success(String referenceNumber) {
-            return new ReservationResult(true, "ok", referenceNumber);
-        }
-        public static ReservationResult failure(String message) {
-            return new ReservationResult(false, message, "");
-        }
-    }
-
-    @NullMarked
-    record ReservationSummary(
-            String referenceNumber,
-            String reservationName,
-            LocalDate date,
-            LocalTime time,
-            int peopleCount
-    ) {
-    }
-
-    @NullMarked
-    record ReservationCapacityRequest(
-            String establishmentId,
-            LocalDate date,
-            LocalTime time,
-            int peopleCount
-    ) {
-    }
-
-    @NullMarked
-    record ReservationCapacityResult(
-            boolean canReserve,
-            String reason,
-            int requestedPeopleCount,
-            int reservationDurationMinutes,
-            int availableSeats,
-            int requiredTables,
-            boolean canMergeTables,
-            List<String> selectedTableNumbers,
-            List<String> suggestedAlternatives
-    ) {
-    }
+    /** Cancels the reservation; returns false when no active reservation matches. */
+    boolean cancel(EstablishmentId establishmentId, ReservationReference reference, String channelUserId);
 }

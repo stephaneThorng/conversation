@@ -65,6 +65,8 @@ abstract class PostgresMenuSearchRepositoryTestSupport {
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration")
+                .sqlMigrationPrefix("")
+                .sqlMigrationSeparator("_")
                 .load()
                 .migrate();
 

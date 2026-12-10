@@ -1,4 +1,4 @@
-package dev.stephyu.conversation.adapter.outbound.persistence.postgres;
+package dev.stephyu.conversation.adapter.inbound.llm;
 
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_CLOSURE;
 import static dev.stephyu.conversation.jooq.generated.Tables.ESTABLISHMENT;
@@ -9,7 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.stephyu.conversation.adapter.outbound.llm.OpeningHoursTools;
+import dev.stephyu.conversation.adapter.outbound.persistence.postgres.PostgresReservationRepositoryTestSupport;
+import dev.stephyu.conversation.adapter.outbound.persistence.postgres.PostgresRestaurantAvailabilityRepository;
+import dev.stephyu.conversation.application.OpeningHoursService;
+import java.time.Clock;
+import java.time.ZoneId;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -26,14 +30,15 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
 
     @BeforeEach
     void setUpTools() {
-        tools = new OpeningHoursTools(new PostgresRestaurantAvailabilityRepository(dsl));
+        tools = new OpeningHoursTools(new OpeningHoursService(
+                new PostgresRestaurantAvailabilityRepository(dsl), Clock.system(ZoneId.systemDefault())));
     }
 
     @Test
     void shouldReturnWeeklyHoursAndUpcomingClosures() throws Exception {
-        JsonNode payload = OBJECT_MAPPER.readTree(tools.getOpeningHours(ESTABLISHMENT_ID.toString(), "", ""));
+        JsonNode payload = OBJECT_MAPPER.readTree(tools.getOpeningHours(ESTABLISHMENT_UUID.toString(), "", ""));
 
-        assertEquals(ESTABLISHMENT_ID.toString(), payload.get("establishmentId").asText());
+        assertEquals(ESTABLISHMENT_UUID.toString(), payload.get("establishmentId").asText());
         assertEquals(7, payload.get("weeklyOpeningHours").size());
         assertEquals("MONDAY", payload.get("weeklyOpeningHours").get(0).get("dayName").asText());
         assertTrue(payload.get("upcomingClosures").size() >= 3);
@@ -44,7 +49,7 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
     void shouldReportOpenAndClosedDates() throws Exception {
         LocalDate openDate = nextDateFor(DayOfWeek.WEDNESDAY);
         JsonNode openPayload = OBJECT_MAPPER.readTree(
-                tools.getOpeningHours(ESTABLISHMENT_ID.toString(), openDate.toString(), "19:30"));
+                tools.getOpeningHours(ESTABLISHMENT_UUID.toString(), openDate.toString(), "19:30"));
 
         JsonNode openAvailability = openPayload.get("requestedAvailability");
         assertEquals("OPEN", openAvailability.get("status").asText());
@@ -53,7 +58,7 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
 
         LocalDate closedDate = nextDateFor(DayOfWeek.MONDAY);
         JsonNode closedPayload = OBJECT_MAPPER.readTree(
-                tools.getOpeningHours(ESTABLISHMENT_ID.toString(), closedDate.toString(), "19:30"));
+                tools.getOpeningHours(ESTABLISHMENT_UUID.toString(), closedDate.toString(), "19:30"));
 
         JsonNode closedAvailability = closedPayload.get("requestedAvailability");
         assertEquals("CLOSED", closedAvailability.get("status").asText());
@@ -68,7 +73,7 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
         UUID otherEstablishmentId = insertOtherEstablishmentData();
         try {
             JsonNode payload = OBJECT_MAPPER.readTree(
-                    tools.getOpeningHours(ESTABLISHMENT_ID.toString(), closureDate.toString(), "19:30"));
+                    tools.getOpeningHours(ESTABLISHMENT_UUID.toString(), closureDate.toString(), "19:30"));
 
             JsonNode availability = payload.get("requestedAvailability");
             assertEquals("CLOSED", availability.get("status").asText());
@@ -91,7 +96,7 @@ final class OpeningHoursToolsTest extends PostgresReservationRepositoryTestSuppo
 
     @Test
     void shouldRejectTimeWithoutDate() {
-        String message = tools.getOpeningHours(ESTABLISHMENT_ID.toString(), "", "19:30");
+        String message = tools.getOpeningHours(ESTABLISHMENT_UUID.toString(), "", "19:30");
 
         assertTrue(message.contains("Invalid opening hours request"));
     }

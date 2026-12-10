@@ -1,4 +1,4 @@
-package dev.stephyu.conversation.adapter.outbound.llm;
+package dev.stephyu.conversation.adapter.inbound.llm;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -6,7 +6,10 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
-import dev.stephyu.conversation.application.port.outbound.RestaurantAvailabilityRepositoryPort;
+import dev.stephyu.conversation.application.usecase.OpeningHoursUseCase;
+import dev.stephyu.conversation.application.usecase.OpeningHoursUseCase.OpeningHoursQuery;
+import dev.stephyu.conversation.domain.EstablishmentId;
+import dev.stephyu.conversation.domain.availability.AvailabilitySnapshot;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
@@ -23,11 +26,13 @@ public final class OpeningHoursTools {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private static final String UNEXPECTED_ERROR =
+            "An unexpected error occurred while loading the opening hours information. Please try again.";
 
-    private final RestaurantAvailabilityRepositoryPort repository;
+    private final OpeningHoursUseCase openingHours;
 
-    public OpeningHoursTools(RestaurantAvailabilityRepositoryPort repository) {
-        this.repository = Objects.requireNonNull(repository, "repository must not be null");
+    public OpeningHoursTools(OpeningHoursUseCase openingHours) {
+        this.openingHours = Objects.requireNonNull(openingHours, "openingHours must not be null");
     }
 
     @Tool("Returns the opening hours and exceptional closures for the current establishment. " +
@@ -45,8 +50,8 @@ public final class OpeningHoursTools {
                 return "Invalid opening hours request: a time can only be checked when a date is provided.";
             }
 
-            RestaurantAvailabilityRepositoryPort.AvailabilitySnapshot snapshot =
-                    repository.loadAvailability(establishmentId, parsedDate, parsedTime);
+            AvailabilitySnapshot snapshot = openingHours.getOpeningHours(
+                    new OpeningHoursQuery(EstablishmentId.of(establishmentId), parsedDate, parsedTime));
             String payload = OBJECT_MAPPER.writeValueAsString(snapshot);
             LOGGER.info("Tool getOpeningHours: success, establishmentId={}, payload_size={}", establishmentId, payload.length());
             return payload;
@@ -55,22 +60,22 @@ public final class OpeningHoursTools {
             return "Invalid date or time format. Please use YYYY-MM-DD for date and HH:mm for time.";
         } catch (JsonProcessingException exception) {
             LOGGER.error("Tool getOpeningHours: failed to serialize opening hours snapshot", exception);
-            return "An unexpected error occurred while loading the opening hours information. Please try again.";
+            return UNEXPECTED_ERROR;
         } catch (Exception exception) {
             LOGGER.error("Tool getOpeningHours: unexpected error", exception);
-            return "An unexpected error occurred while loading the opening hours information. Please try again.";
+            return UNEXPECTED_ERROR;
         }
     }
 
-    private static @Nullable LocalDate parseDate(String value) {
-        if (value == null || value.trim().isEmpty()) {
+    private static @Nullable LocalDate parseDate(@Nullable String value) {
+        if (value == null || value.isBlank()) {
             return null;
         }
         return LocalDate.parse(value.trim());
     }
 
-    private static @Nullable LocalTime parseTime(String value) {
-        if (value == null || value.trim().isEmpty()) {
+    private static @Nullable LocalTime parseTime(@Nullable String value) {
+        if (value == null || value.isBlank()) {
             return null;
         }
         return LocalTime.parse(value.trim());

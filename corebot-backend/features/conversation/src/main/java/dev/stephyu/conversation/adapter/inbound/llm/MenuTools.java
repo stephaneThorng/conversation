@@ -1,8 +1,8 @@
-package dev.stephyu.conversation.adapter.outbound.llm;
+package dev.stephyu.conversation.adapter.inbound.llm;
 
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
-import dev.stephyu.conversation.application.port.outbound.SearchMenuRepositoryPort;
+import dev.stephyu.conversation.application.usecase.MenuUseCase;
 import dev.stephyu.conversation.domain.menu.MenuItemSearchQuery;
 import dev.stephyu.conversation.domain.menu.MenuItemSearchResult;
 import dev.stephyu.conversation.domain.menu.MenuSearchQuery;
@@ -31,15 +31,16 @@ public final class MenuTools {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MenuTools.class);
     private static final Duration CACHE_TTL = Duration.ofMinutes(10);
+    private static final String INVALID_ESTABLISHMENT = "Invalid establishment identifier: expected the UUID from the context.";
 
-    private final SearchMenuRepositoryPort repository;
+    private final MenuUseCase menus;
 
     // Cache keyed by "establishmentId|language"
     private final ConcurrentHashMap<String, CachedEntry> menusCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedEntry> itemsCache = new ConcurrentHashMap<>();
 
-    public MenuTools(SearchMenuRepositoryPort repository) {
-        this.repository = Objects.requireNonNull(repository, "repository must not be null");
+    public MenuTools(MenuUseCase menus) {
+        this.menus = Objects.requireNonNull(menus, "menus must not be null");
     }
 
     @Tool("Returns the active menus for the given establishment and language. " +
@@ -47,19 +48,27 @@ public final class MenuTools {
     public String getAllMenus(
             @P("Establishment identifier (UUID) from the context") String establishmentId,
             @P("User language code, e.g. fr, en, de") String language) {
-        String key = cacheKey(establishmentId, language);
-        CachedEntry entry = menusCache.compute(key, (k, existing) -> {
-            if (existing != null && !existing.isExpired()) {
-                return existing;
-            }
-            LOGGER.debug("Tool getAllMenus: loading from DB for establishmentId={}, language={}", establishmentId, language);
-            UUID uuid = UUID.fromString(establishmentId);
-            List<MenuSearchResult> results = repository.searchMenus(new MenuSearchQuery(uuid));
-            String formatted = formatMenus(results, normalize(language));
-            LOGGER.debug("Tool getAllMenus: loaded {} menus, {} chars", results.size(), formatted.length());
-            return new CachedEntry(formatted);
-        });
-        return entry.value();
+        try {
+            String key = cacheKey(establishmentId, language);
+            CachedEntry entry = menusCache.compute(key, (k, existing) -> {
+                if (existing != null && !existing.isExpired()) {
+                    return existing;
+                }
+                LOGGER.debug("Tool getAllMenus: loading from DB for establishmentId={}, language={}", establishmentId, language);
+                UUID uuid = UUID.fromString(establishmentId.trim());
+                List<MenuSearchResult> results = menus.searchMenus(new MenuSearchQuery(uuid));
+                String formatted = formatMenus(results, normalize(language));
+                LOGGER.debug("Tool getAllMenus: loaded {} menus, {} chars", results.size(), formatted.length());
+                return new CachedEntry(formatted);
+            });
+            return entry.value();
+        } catch (IllegalArgumentException exception) {
+            LOGGER.warn("Tool getAllMenus: invalid establishmentId={}", establishmentId);
+            return INVALID_ESTABLISHMENT;
+        } catch (Exception exception) {
+            LOGGER.error("Tool getAllMenus: unexpected error, establishmentId={}", establishmentId, exception);
+            return "An unexpected error occurred while loading the menus. Please try again.";
+        }
     }
 
     @Tool("Returns all active dishes/items for the given establishment and language, " +
@@ -68,19 +77,27 @@ public final class MenuTools {
     public String getAllMenuItems(
             @P("Establishment identifier (UUID) from the context") String establishmentId,
             @P("User language code, e.g. fr, en, de") String language) {
-        String key = cacheKey(establishmentId, language);
-        CachedEntry entry = itemsCache.compute(key, (k, existing) -> {
-            if (existing != null && !existing.isExpired()) {
-                return existing;
-            }
-            LOGGER.debug("Tool getAllMenuItems: loading from DB for establishmentId={}, language={}", establishmentId, language);
-            UUID uuid = UUID.fromString(establishmentId);
-            List<MenuItemSearchResult> results = repository.searchMenuItems(new MenuItemSearchQuery(uuid));
-            String formatted = formatItems(results, normalize(language));
-            LOGGER.debug("Tool getAllMenuItems: loaded {} items, {} chars", results.size(), formatted.length());
-            return new CachedEntry(formatted);
-        });
-        return entry.value();
+        try {
+            String key = cacheKey(establishmentId, language);
+            CachedEntry entry = itemsCache.compute(key, (k, existing) -> {
+                if (existing != null && !existing.isExpired()) {
+                    return existing;
+                }
+                LOGGER.debug("Tool getAllMenuItems: loading from DB for establishmentId={}, language={}", establishmentId, language);
+                UUID uuid = UUID.fromString(establishmentId.trim());
+                List<MenuItemSearchResult> results = menus.searchMenuItems(new MenuItemSearchQuery(uuid));
+                String formatted = formatItems(results, normalize(language));
+                LOGGER.debug("Tool getAllMenuItems: loaded {} items, {} chars", results.size(), formatted.length());
+                return new CachedEntry(formatted);
+            });
+            return entry.value();
+        } catch (IllegalArgumentException exception) {
+            LOGGER.warn("Tool getAllMenuItems: invalid establishmentId={}", establishmentId);
+            return INVALID_ESTABLISHMENT;
+        } catch (Exception exception) {
+            LOGGER.error("Tool getAllMenuItems: unexpected error, establishmentId={}", establishmentId, exception);
+            return "An unexpected error occurred while loading the menu items. Please try again.";
+        }
     }
 
     // ── Formatting ───────────────────────────────────────────────────────────

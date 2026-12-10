@@ -5,7 +5,11 @@ import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_RESERVAT
 import static dev.stephyu.conversation.jooq.generated.Tables.RESTAURANT_RESERVATION_TABLE_MAP;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.stephyu.conversation.application.port.outbound.ReservationRepositoryPort;
+import dev.stephyu.conversation.application.ReservationService;
+import dev.stephyu.conversation.application.usecase.ReservationUseCase.CreateReservationCommand;
+import dev.stephyu.conversation.domain.EstablishmentId;
+import dev.stephyu.conversation.domain.reservation.ReservationPolicy;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -15,13 +19,16 @@ import org.flywaydb.core.Flyway;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
+import org.jooq.impl.DataSourceConnectionProvider;
+import org.jooq.impl.DefaultConfiguration;
+import org.jooq.impl.ThreadLocalTransactionProvider;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -29,15 +36,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @NullMarked
 public abstract class PostgresReservationRepositoryTestSupport {
 
-    protected static final UUID ESTABLISHMENT_ID = UUID.fromString("7a1e3d5c-9b2f-4e8a-bc10-3f42aee7c201");
-    protected static final UUID TABLE_01 = UUID.fromString("b2000000-0000-0000-0000-000000000001");
-    protected static final UUID TABLE_02 = UUID.fromString("b2000000-0000-0000-0000-000000000002");
-    protected static final UUID TABLE_09 = UUID.fromString("b2000000-0000-0000-0000-000000000009");
+    protected static final UUID ESTABLISHMENT_UUID = UUID.fromString("7a1e3d5c-9b2f-4e8a-bc10-3f42aee7c201");
+    protected static final EstablishmentId ESTABLISHMENT_ID = EstablishmentId.of(ESTABLISHMENT_UUID.toString());
 
     protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
 
     protected DSLContext dsl;
-    protected ReservationRepositoryPort repository;
+    protected PostgresReservationRepository repository;
+    protected JooqTransactionAdapter transactions;
+    protected ReservationService reservations;
     @Nullable
     private LocalDate temporaryClosureDate;
 
@@ -58,9 +65,12 @@ public abstract class PostgresReservationRepositoryTestSupport {
 
     @BeforeEach
     void setUpDatabase() {
+        // Same migration naming as DatabaseBootstrap (NNN_description.sql, no V prefix).
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration")
+                .sqlMigrationPrefix("")
+                .sqlMigrationSeparator("_")
                 .load()
                 .migrate();
 
@@ -68,16 +78,22 @@ public abstract class PostgresReservationRepositoryTestSupport {
         dataSource.setURL(POSTGRES.getJdbcUrl());
         dataSource.setUser(POSTGRES.getUsername());
         dataSource.setPassword(POSTGRES.getPassword());
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
+        // Same transaction provider as DatabaseBootstrap, required by JooqTransactionAdapter.
+        dsl = DSL.using(new DefaultConfiguration()
+                .set(SQLDialect.POSTGRES)
+                .set(new ThreadLocalTransactionProvider(new DataSourceConnectionProvider(dataSource))));
         clearReservationState();
         repository = new PostgresReservationRepository(dsl);
+        transactions = new JooqTransactionAdapter(dsl);
+        reservations = new ReservationService(
+                repository, transactions, new ReservationPolicy(Clock.system(ZoneId.systemDefault())));
     }
 
     @AfterEach
     void tearDown() {
         if (temporaryClosureDate != null) {
             dsl.deleteFrom(RESTAURANT_CLOSURE)
-                    .where(RESTAURANT_CLOSURE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_ID))
+                    .where(RESTAURANT_CLOSURE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_UUID))
                     .and(RESTAURANT_CLOSURE.CLOSURE_DATE.eq(temporaryClosureDate))
                     .execute();
             temporaryClosureDate = null;
@@ -85,15 +101,8 @@ public abstract class PostgresReservationRepositoryTestSupport {
         clearReservationState();
     }
 
-    protected final ReservationRepositoryPort.CreateReservationRequest request(
-            LocalDate date, LocalTime time, int peopleCount) {
-        return new ReservationRepositoryPort.CreateReservationRequest(
-                ESTABLISHMENT_ID.toString(),
-                "channel-user-1",
-                "Alice",
-                date,
-                time,
-                peopleCount);
+    protected final CreateReservationCommand command(LocalDate date, LocalTime time, int peopleCount) {
+        return new CreateReservationCommand(ESTABLISHMENT_ID, "channel-user-1", "Alice", date, time, peopleCount);
     }
 
     protected final LocalDate nextDateFor(DayOfWeek desiredDayOfWeek) {
@@ -110,14 +119,14 @@ public abstract class PostgresReservationRepositoryTestSupport {
         temporaryClosureDate = date;
         dsl.insertInto(RESTAURANT_CLOSURE)
                 .set(RESTAURANT_CLOSURE.ID, UUID.randomUUID())
-                .set(RESTAURANT_CLOSURE.ESTABLISHMENT_ID, ESTABLISHMENT_ID)
+                .set(RESTAURANT_CLOSURE.ESTABLISHMENT_ID, ESTABLISHMENT_UUID)
                 .set(RESTAURANT_CLOSURE.CLOSURE_DATE, date)
                 .set(RESTAURANT_CLOSURE.REASON, "temporary test closure")
                 .set(RESTAURANT_CLOSURE.ACTIVE, true)
                 .execute();
         assertTrue(dsl.fetchExists(
                 RESTAURANT_CLOSURE,
-                RESTAURANT_CLOSURE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_ID)
+                RESTAURANT_CLOSURE.ESTABLISHMENT_ID.eq(ESTABLISHMENT_UUID)
                         .and(RESTAURANT_CLOSURE.CLOSURE_DATE.eq(date))));
     }
 

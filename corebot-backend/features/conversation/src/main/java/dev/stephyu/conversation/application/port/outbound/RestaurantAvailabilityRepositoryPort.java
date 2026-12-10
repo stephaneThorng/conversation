@@ -1,45 +1,23 @@
 package dev.stephyu.conversation.application.port.outbound;
 
+import dev.stephyu.conversation.domain.EstablishmentId;
+import dev.stephyu.conversation.domain.availability.Closure;
+import dev.stephyu.conversation.domain.availability.OpeningSlot;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public interface RestaurantAvailabilityRepositoryPort {
 
-    AvailabilitySnapshot loadAvailability(String establishmentId, @Nullable LocalDate date, @Nullable LocalTime time);
+    /** Active slots per day, ordered by opening time. Days without slots may be absent. */
+    Map<DayOfWeek, List<OpeningSlot>> loadWeeklyOpeningHours(EstablishmentId establishmentId);
 
-    @NullMarked
-    record AvailabilitySnapshot(
-            String establishmentId,
-            List<WeeklyOpeningHours> weeklyOpeningHours,
-            List<ClosureSummary> upcomingClosures,
-            @Nullable RequestedAvailability requestedAvailability) {
-    }
+    /** Active closures on or after {@code from}, ordered by date. */
+    List<Closure> loadClosuresFrom(EstablishmentId establishmentId, LocalDate from);
 
-    @NullMarked
-    record WeeklyOpeningHours(int dayOfWeek, String dayName, List<OpeningSlot> slots) {
-    }
-
-    @NullMarked
-    record OpeningSlot(LocalTime openTime, LocalTime closeTime) {
-    }
-
-    @NullMarked
-    record ClosureSummary(LocalDate closureDate, @Nullable String reason) {
-    }
-
-    @NullMarked
-    record RequestedAvailability(
-            LocalDate date,
-            @Nullable LocalTime time,
-            boolean openForDate,
-            @Nullable Boolean openForTime,
-            String status,
-            List<OpeningSlot> daySlots,
-            @Nullable ClosureSummary closure,
-            @Nullable String reason) {
-    }
+    Optional<Closure> findClosure(EstablishmentId establishmentId, LocalDate date);
 }
